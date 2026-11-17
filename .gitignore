@@ -6,3 +6,6 @@ build*/
 !/subprojects/csri
 !/subprojects/iconv
 !/subprojects/luabins
+
+.zcodeignore
+CATATAN-BUG.md

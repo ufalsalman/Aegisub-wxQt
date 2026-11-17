@@ -20,7 +20,7 @@ project('Aegisub', ['c', 'cpp'],
             'luajit:lua52compat=true',
             'luajit:luajit=false',
         ],
-        version: '3.5.0')
+        version: '3.5.1')
 
 cmake = import('cmake')
 fs = import('fs')
@@ -47,11 +47,15 @@ if host_machine.system() == 'darwin'
     endforeach
 endif
 
+cxx = meson.get_compiler('cpp')
+cc = meson.get_compiler('c')
+
 if host_machine.system() == 'windows'
     # The CRT must be linked dynamically (the default): the automation code
     # assumes the app and LuaJIT's ffi.C use the same CRT, which doesn't hold
     # when the CRT is statically linked.
-    add_project_arguments('-DUNICODE', '-DNOMINMAX', '-D_WIN32_WINNT=0x0601', language: 'cpp')
+    # The oldest supported Windows is Windows 10 version 1809 (NTDDI_WIN10_RS5).
+    add_project_arguments('-DUNICODE', '-DNOMINMAX', '-D_WIN32_WINNT=0x0A00', '-DNTDDI_VERSION=0x0A000006', language: 'cpp')
 
     if not get_option('csri').disabled()
         add_global_arguments('-DCSRI_NO_EXPORT', language: 'c')
@@ -62,6 +66,10 @@ if host_machine.system() == 'windows'
         nasm = subproject('nasm').get_variable('nasm')
         meson.override_find_program('nasm', nasm)
     endif
+else
+    # luajit's external frame unwinding requires requires all C code that can be called from lua
+    # to be compiled with -funwind-tables or -fexceptions .
+    add_global_arguments(cc.get_supported_arguments(['-fexceptions']), language: ['c'])
 endif
 
 if host_machine.system() == 'windows'
@@ -102,6 +110,13 @@ if get_option('debug') and host_machine.system() != 'windows'
 endif
 
 conf = configuration_data()
+# The version declared above is that of the latest release this was built
+# from, or of the release being prepared
+aegisub_version = meson.project_version().split('.')
+assert(aegisub_version.length() == 3, 'The project version must be of the form X.Y.Z')
+conf.set('AEGISUB_VERSION_MAJOR', aegisub_version[0].to_int())
+conf.set('AEGISUB_VERSION_MINOR', aegisub_version[1].to_int())
+conf.set('AEGISUB_VERSION_PATCH', aegisub_version[2].to_int())
 conf.set_quoted('P_DATA', dataroot)
 conf.set_quoted('P_LOCALE', localedir)
 if get_option('credit') != ''
@@ -127,8 +142,6 @@ elif host_machine.system() != 'windows'
     deps += dependency('fontconfig')
 endif
 
-cxx = meson.get_compiler('cpp')
-cc = meson.get_compiler('c')
 deps += cc.find_library('m', required: false)
 deps += cc.find_library('dl', required: false)
 
@@ -405,10 +418,6 @@ if host_machine.system() == 'windows' and not get_option('directsound').disabled
         conf.set('WITH_DIRECTSOUND', 1)
         dep_avail = ['DirectSound'] + dep_avail
     endif
-endif
-
-if host_machine.system() == 'windows' and cc.has_header('dwrite_3.h')
-    conf.set('HAVE_DWRITE_3', 1)
 endif
 
 if host_machine.system() == 'darwin'

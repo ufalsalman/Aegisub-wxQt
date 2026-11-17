@@ -36,11 +36,14 @@ std::unique_ptr<std::istream> Open(path const& file, bool binary) {
 	return std::unique_ptr<std::istream>(stream.release());
 }
 
-Save::Save(path const& file, bool binary)
+Save::Save(path const& file, bool binary, bool disposable)
 : file_name(file)
-, tmp_name(file.parent_path()/(file.stem().string() + ".tmp" + file.extension().string()))
+, tmp_name(file.parent_path()/(file.stem().string() + ".tmp." + agi::util::ThreadId() + "." + file.extension().string()))
+, disposable(disposable)
+, uncaught_exceptions(std::uncaught_exceptions())
 {
-	LOG_D("agi/io/save/file") << file;
+	if (!disposable)
+		LOG_D("agi/io/save/file") << file;
 
 	fp = std::make_unique<std::ofstream>(tmp_name, binary ? std::ios::binary : std::ios::out);
 	if (!fp->good()) {
@@ -51,6 +54,20 @@ Save::Save(path const& file, bool binary)
 }
 
 Save::~Save() noexcept(false) {
+	if (std::uncaught_exceptions() > uncaught_exceptions) {
+		// If Save's destructor was called as part of an unwind when throwing an exception,
+		// we must make sure to not throw a second exception since that will terminate the program.
+		//
+		// We interpret an exception being thrown as the saving process having failed in some way,
+		// so we do not write the final file in this case. If the caller wants the file to be saved
+		// even in the error case, it can catch the exception on its end.
+		try {
+			fs::Remove(tmp_name);
+		} catch (...) { }
+
+		return;
+	}
+
 	fp.reset(); // Need to close before rename on Windows to unlock the file
 	for (int i = 0; i < 10; ++i) {
 		try {
@@ -58,6 +75,11 @@ Save::~Save() noexcept(false) {
 			return;
 		}
 		catch (agi::fs::FileSystemError const&) {
+			if (disposable) {
+				fs::Remove(tmp_name);
+				throw;
+			}
+
 			// Retry up to ten times in case it's just locked by a poorly-written antivirus scanner
 			if (i == 9)
 				throw;
