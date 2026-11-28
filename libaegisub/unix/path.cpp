@@ -116,6 +116,10 @@ void Path::FillPlatformSpecificPaths() {
 		// data lives at <binary dir>/../share/aegisub. Only applied when the
 		// executable path is actually known, so the fallbacks above stay intact.
 		data = agi::fs::path((data/".."/"share"/"aegisub").lexically_normal().string());
+		// Packages that move the binary into /usr/lib/<pkg>/ behind a wrapper
+		// in /usr/bin step up one more level to reach /usr/share/aegisub.
+		if (!agi::fs::Exists(data))
+			data = agi::fs::path((agi::fs::path(exe_dir())/".."/".."/"share"/"aegisub").lexically_normal().string());
 	}
 	SetToken("?data", data);
 
